@@ -1,0 +1,66 @@
+name: vm-probe
+on:
+  push:
+    branches: [vm-probe]
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: KVM
+        run: |
+          nproc; free -m; uname -a
+          ls -l /dev/kvm || true
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Firecracker, a tap owned by the runner user, a guest that pings it
+        run: |
+          set -x
+          A=$(uname -m); B=https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.12/$A
+          curl -sSL https://github.com/firecracker-microvm/firecracker/releases/download/v1.18.0/firecracker-v1.18.0-$A.tgz | tar xz
+          FC=release-v1.18.0-$A/firecracker-v1.18.0-$A
+          curl -sSfo vmlinux $B/vmlinux-6.1.128
+          curl -sSfo rootfs.squashfs $B/ubuntu-24.04.squashfs
+          sudo apt-get install -y -qq squashfs-tools >/dev/null
+          sudo unsquashfs -q -d root rootfs.squashfs
+          printf '#!/bin/sh\nmount -t proc proc /proc\nip link set eth0 up\nip addr add 172.16.0.2/24 dev eth0\nping -c 2 -W 2 172.16.0.1 && echo GUEST-PING-OK\necho GUEST-DONE\nreboot -f\n' | sudo tee root/probe-init
+          sudo chmod +x root/probe-init
+          truncate -s 2G rootfs.ext4 && sudo mkfs.ext4 -q -d root rootfs.ext4 && sudo chown $USER rootfs.ext4
+          sudo ip tuntap add dev tap0 mode tap user $USER
+          sudo ip addr add 172.16.0.1/24 dev tap0 && sudo ip link set tap0 up
+          if [ "$A" = aarch64 ]; then CON=ttyS0; else CON=ttyS0; fi
+          cat > vm.json <<J
+          {"boot-source":{"kernel_image_path":"vmlinux","boot_args":"console=$CON reboot=k panic=1 pci=off init=/probe-init"},
+           "drives":[{"drive_id":"root","path_on_host":"rootfs.ext4","is_root_device":true,"is_read_only":false}],
+           "network-interfaces":[{"iface_id":"eth0","guest_mac":"06:00:AC:10:00:02","host_dev_name":"tap0"}],
+           "machine-config":{"vcpu_count":2,"mem_size_mib":512}}
+          J
+          start=$(date +%s.%N)
+          timeout 60 $FC --no-api --config-file vm.json > fc.log 2>&1 || echo "firecracker exit $?"
+          end=$(date +%s.%N)
+          grep -E "GUEST|Kernel panic|error" fc.log | head; tail -5 fc.log
+          echo "start to exit: $(echo "$end - $start" | bc) s (non-root: $(id -u))"
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Virtualization framework
+        run: |
+          sysctl -n machdep.cpu.brand_string kern.hv_support hw.model || true
+          sw_vers
+          swiftc -O vmprobe/vz.swift -o vz && codesign -s - --entitlements vmprobe/vz.entitlements -f vz
+          curl -sSfo vmlinux https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.12/aarch64/vmlinux-6.1.128
+          file vmlinux; touch serial.log
+          timeout 60 ./vz vmlinux serial.log || echo "vz exit $?"
+          head -c 1500 serial.log
