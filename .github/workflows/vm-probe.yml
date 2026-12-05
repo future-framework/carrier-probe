@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm]
+        os: [ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -62,5 +62,5 @@ jobs:
           swiftc -O vmprobe/vz.swift -o vz && codesign -s - --entitlements vmprobe/vz.entitlements -f vz
           curl -sSfo vmlinux https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.12/aarch64/vmlinux-6.1.128
           file vmlinux; touch serial.log
-          timeout 60 ./vz vmlinux serial.log || echo "vz exit $?"
+          ./vz vmlinux serial.log || echo "vz exit $?"
           head -c 1500 serial.log
