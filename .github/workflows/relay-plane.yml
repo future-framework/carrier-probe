@@ -2,27 +2,19 @@ name: relay-plane
 run-name: relay-plane ${{ inputs.tag }}
 on: { workflow_dispatch: { inputs: { tag: { default: "" } } } }
 jobs:
-  relay-aws:
-    runs-on: myci/relay
-    env: { SUPERCI_RUNS_ON: myci }
-    outputs: { runner: "${{ steps.relay.outputs.runner }}" }
-    steps:
-      - id: relay
-        run: echo "answered by SuperCI's control plane, never run"; exit 1
+  aws-superci:
+    uses: supercorp-ai/superci/.github/workflows/relay.yml@claude/relay-job
+    with: { runs-on: myci }
   aws:
-    needs: relay-aws
-    runs-on: ${{ needs.relay-aws.outputs.runner }}
+    needs: aws-superci
+    runs-on: ${{ needs.aws-superci.outputs.runner }}
     steps:
       - run: echo "on $RUNNER_NAME"
-  relay-bs:
-    runs-on: myci/relay
-    env: { SUPERCI_RUNS_ON: myci/provider=blacksmith }
-    outputs: { runner: "${{ steps.relay.outputs.runner }}" }
-    steps:
-      - id: relay
-        run: echo "answered by SuperCI's control plane, never run"; exit 1
+  bs-superci:
+    uses: supercorp-ai/superci/.github/workflows/relay.yml@claude/relay-job
+    with: { runs-on: myci/provider=blacksmith }
   bs:
-    needs: relay-bs
-    runs-on: ${{ needs.relay-bs.outputs.runner }}
+    needs: bs-superci
+    runs-on: ${{ needs.bs-superci.outputs.runner }}
     steps:
       - run: echo "on $RUNNER_NAME"
