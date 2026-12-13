@@ -18,3 +18,19 @@ jobs:
     runs-on: ${{ needs.bs-superci.outputs.runner }}
     steps:
       - run: echo "on $RUNNER_NAME"
+  gh-superci:
+    uses: supercorp-ai/superci/.github/workflows/relay.yml@claude/relay-job
+    with: { runs-on: myci/queue=ghq }
+  gh:
+    needs: gh-superci
+    runs-on: ${{ needs.gh-superci.outputs.runner }}
+    steps:
+      - run: echo "on $RUNNER_NAME"
+  mac-superci:
+    uses: supercorp-ai/superci/.github/workflows/relay.yml@claude/relay-job
+    with: { runs-on: myci/queue=computers }
+  mac:
+    needs: mac-superci
+    runs-on: ${{ needs.mac-superci.outputs.runner }}
+    steps:
+      - run: echo "on $RUNNER_NAME"; uname -a
