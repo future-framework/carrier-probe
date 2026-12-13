@@ -34,3 +34,11 @@ jobs:
     runs-on: ${{ needs.mac-superci.outputs.runner }}
     steps:
       - run: echo "on $RUNNER_NAME"; uname -a
+  bad-superci:
+    uses: supercorp-ai/superci/.github/workflows/relay.yml@claude/relay-job
+    with: { runs-on: myci/cpu=999 }
+  bad:
+    needs: bad-superci
+    runs-on: ${{ needs.bad-superci.outputs.runner }}
+    steps:
+      - run: echo never
