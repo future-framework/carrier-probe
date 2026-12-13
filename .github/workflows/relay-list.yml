@@ -3,7 +3,7 @@ run-name: relay-list ${{ inputs.tag }}
 on: { workflow_dispatch: { inputs: { tag: { default: "" } } } }
 jobs:
   superci:
-    uses: supercorp-ai/superci/.github/workflows/relay.yml@v0
+    uses: supercorp-ai/superci/.github/workflows/route.yml@v0
     with:
       label: myci
       jobs: |
