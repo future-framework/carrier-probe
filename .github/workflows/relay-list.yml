@@ -1,0 +1,35 @@
+name: relay-list
+run-name: relay-list ${{ inputs.tag }}
+on: { workflow_dispatch: { inputs: { tag: { default: "" } } } }
+jobs:
+  superci:
+    uses: supercorp-ai/superci/.github/workflows/relay.yml@claude/relay-job
+    with:
+      label: myci
+      jobs: |
+        aws: myci
+        bs: myci/queue=vendor
+        gh: myci/queue=ghq
+        mac: myci/queue=macq/arch=arm64
+        legs: { runs-on: myci/queue=ghq, count: 2 }
+  aws:
+    needs: superci
+    runs-on: ${{ fromJSON(needs.superci.outputs.runs-on).aws }}
+    steps: [{ run: "echo on $RUNNER_NAME" }]
+  bs:
+    needs: superci
+    runs-on: ${{ fromJSON(needs.superci.outputs.runs-on).bs }}
+    steps: [{ run: "echo on $RUNNER_NAME" }]
+  gh:
+    needs: [superci, aws]
+    runs-on: ${{ fromJSON(needs.superci.outputs.runs-on).gh }}
+    steps: [{ run: "echo on $RUNNER_NAME" }]
+  mac:
+    needs: superci
+    runs-on: ${{ fromJSON(needs.superci.outputs.runs-on).mac }}
+    steps: [{ run: "echo on $RUNNER_NAME; uname -a" }]
+  legs:
+    needs: superci
+    strategy: { matrix: { n: [1, 2] } }
+    runs-on: ${{ fromJSON(needs.superci.outputs.runs-on).legs[strategy.job-index] }}
+    steps: [{ run: "echo leg ${{ matrix.n }} on $RUNNER_NAME" }]
