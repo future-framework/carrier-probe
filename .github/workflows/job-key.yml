@@ -5,20 +5,16 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      jobs: ${{ steps.p.outputs.jobs }}
+      on: ${{ steps.p.outputs.on }}
     steps:
       - id: p
-        run: echo 'jobs={"build":"ubuntu-24.04","leg-1":"ubuntu-24.04-arm"}' >> "$GITHUB_OUTPUT"
+        run: echo 'on={"build":"ubuntu-24.04","leg":["ubuntu-22.04","ubuntu-24.04-arm"]}' >> "$GITHUB_OUTPUT"
   build:
     needs: plan
-    runs-on: ${{ fromJSON(needs.plan.outputs.jobs)[github.job] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.on).build }}
     steps: [{ run: "echo $RUNNER_ARCH" }]
-  other:
-    needs: plan
-    runs-on: ${{ fromJSON(needs.plan.outputs.jobs)[github.job] || 'ubuntu-22.04' }}
-    steps: [{ run: echo hi }]
   leg:
     needs: plan
     strategy: { matrix: { n: [0, 1] } }
-    runs-on: ${{ fromJSON(needs.plan.outputs.jobs)[format('{0}-{1}', github.job, strategy.job-index)] || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.on).leg[strategy.job-index] }}
     steps: [{ run: "echo $RUNNER_ARCH" }]
