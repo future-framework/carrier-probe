@@ -19,8 +19,9 @@ jobs:
         env: { SEALED: "${{ secrets.SEALED }}", NAME: "${{ inputs.name }}" }
         run: |
           mkdir -p "$RUNNER_TEMP/open" && printf '%s' "$SEALED" > "$RUNNER_TEMP/key"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$RUNNER_TEMP/key" -in "sealed/$NAME.enc" | tar -C "$RUNNER_TEMP/open" -xzf -
-          rm "$RUNNER_TEMP/key"
+          from=$PWD/sealed/$NAME.enc; cd "$RUNNER_TEMP/open"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:../key -in "$from" | tar -xzf -
+          rm ../key
       - shell: bash
         env: { WITH: "${{ inputs.with }}", PLANE: "${{ secrets.PLANE }}", GH_TOKEN: "${{ github.token }}" }
         run: cd "$RUNNER_TEMP/open" && mkdir -p out && bash run.sh "$WITH"
