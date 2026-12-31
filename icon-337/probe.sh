@@ -20,7 +20,7 @@ say "its icon switched off before it starts"; ./look switch off; sleep 1; open /
 say "its icon hidden from the start (AppKit's own visibility)"; defaults write dev.superci.mac "NSStatusItem Visible Item-0" -bool false
 open --env SUPERCI_APP_OPEN=menu /Applications/SuperCI.app; sleep 4; ./look windows --all; shot 6-not-visible
 pkill -x SuperCI; defaults delete dev.superci.mac "NSStatusItem Visible Item-0"; sleep 1
-say "pushed off the screen by another app's wide item"; open /Applications/SuperCI.app; sleep 3; ./look wide 14 & sleep 4; ./look windows --all; ./look press; sleep 2; ./look windows; shot 7-pushed-off
+say "pushed off the screen by another app's wide item"; ./look wide 16 & sleep 2; open /Applications/SuperCI.app; sleep 4; ./look windows --all; ./look press; sleep 2; ./look windows; shot 7-pushed-off
 wait; pkill -x SuperCI
 ls -la shots
 exit 0
