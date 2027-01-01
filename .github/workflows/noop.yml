@@ -1,8 +1,0 @@
-name: noop
-run-name: noop ${{ inputs.n }}
-on: { workflow_dispatch: { inputs: { n: { default: "" } } } }
-jobs:
-  nothing:
-    if: false
-    runs-on: ubuntu-latest
-    steps: [ { run: "true" } ]

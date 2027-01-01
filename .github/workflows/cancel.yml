@@ -1,8 +1,0 @@
-name: Carried cancel
-on:
-  workflow_dispatch:
-jobs:
-  long:
-    runs-on: cp-gh-cancel
-    steps:
-      - run: for i in $(seq 1 600); do echo "tick $i"; sleep 1; done

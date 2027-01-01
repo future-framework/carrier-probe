@@ -1,7 +1,0 @@
-name: Pull request job
-on: pull_request
-jobs:
-  work:
-    runs-on: carrier-probe
-    steps:
-      - run: echo "pull request job on $RUNNER_NAME ($(hostname))"

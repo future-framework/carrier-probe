@@ -1,0 +1,69 @@
+// MARK: The menu opened again and again
+setvbuf(stdout, nil, _IOLBF, 0)
+guard AXIsProcessTrusted() else { print("No Accessibility permission."); exit(2) }
+try? FileManager.default.createDirectory(at: snaps, withIntermediateDirectories: true)
+try? FileManager.default.createDirectory(at: home.appendingPathComponent("host"), withIntermediateDirectories: true)
+print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), screens \(screens())")
+let minutes = Double(CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "8") ?? 8
+let how = CommandLine.arguments.count > 4 ? CommandLine.arguments[4] : "test"
+let stamp = DateFormatter(); stamp.dateFormat = "HH:mm:ss.SSS"
+func log(_ s: String) { print(stamp.string(from: Date()), s) }
+func box(_ r: CGRect?) -> String { r.map { "(\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height)))" } ?? "none" }
+func everyWindow() -> [String] {
+    guard let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    return all.compactMap { w in
+        guard let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
+        return "\(w[kCGWindowOwnerName as String] ?? "?") layer \(w[kCGWindowLayer as String] ?? 0) \(box(r)) alpha \(w[kCGWindowAlpha as String] ?? 1)"
+    }
+}
+/// Where the window server has the menu, each change of it, for `s` seconds.
+func watch(_ s: Double) -> [(String, CGRect?)] {
+    var seen: [(String, CGRect?)] = []
+    let end = Date().addingTimeInterval(s)
+    while Date() < end {
+        let m = menu()?.frame
+        if seen.last.map({ $0.1 != m }) ?? true { seen.append((stamp.string(from: Date()), m)) }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+    }
+    return seen
+}
+var presses = 0, off = 0, none = 0, starts = 0
+func pressed(_ what: String) {
+    presses += 1
+    let i = icon(), at = Date()
+    guard press() else { log("\(what): not pressed"); return }
+    let w = watch(1.2)
+    let m = menu()
+    let good = m.map(whole) ?? false
+    if m == nil { none += 1 } else if !good { off += 1 }
+    if !good || presses <= 3 {
+        log("\(good ? "ok " : "BAD") press \(presses) (\(what), start \(starts)) at \(stamp.string(from: at)); icon \(box(i)) now \(box(icon())); menu: \(w.map { "\($0.0) \(box($0.1))" }.joined(separator: " > "))")
+    }
+    guard !good else { return }
+    picture("bad-\(presses)")
+    log("  its Settings (accessibility): \(box(find("Settings").flatMap(frame)))")
+    for l in everyWindow().prefix(14) { print("    \(l)") }
+    let told = (try? String(contentsOf: home.appendingPathComponent("told.log"), encoding: .utf8)) ?? ""
+    let mine = told.split(separator: "\n").filter { Double($0.split(separator: " ").first ?? "") ?? 0 >= at.timeIntervalSince1970 - 0.05 }
+    var last = ""
+    for l in mine { let rest = l.split(separator: " ", maxSplits: 2).dropFirst(2).joined(separator: " "); if rest != last { print("    app: \(l)"); last = rest } }
+    // Does it come back by itself?
+    let more = watch(4)
+    log("  four seconds more: \(more.map { "\($0.0) \(box($0.1))" }.joined(separator: " > "))")
+}
+func elsewhere() { if let s = screens().first { click(CGPoint(x: s.midX, y: s.midY)) }; if !wait(4, { menu() == nil }) { log("not closed by a click elsewhere: \(box(menu()?.frame))") } }
+let end = Date().addingTimeInterval(minutes * 60)
+while Date() < end {
+    starts += 1
+    try? FileManager.default.removeItem(at: home.appendingPathComponent("told.log"))
+    open(signIn: true)
+    _ = wait { icon() != nil }
+    rest(how == "soon" ? 0.1 : 1)
+    pressed("first")
+    elsewhere()
+    rest(how == "soon" ? 0.3 : 2)
+    pressed("after a click elsewhere")
+    if how == "many" { for _ in 0..<8 { elsewhere(); rest(Double.random(in: 0.1...1.5)); pressed("again") } }
+    quit()
+}
+print("\n\(how): \(starts) starts, \(presses) presses, \(off) menus off the screen, \(none) with none")

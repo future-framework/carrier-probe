@@ -1,7 +1,0 @@
-name: target-fast
-run-name: target-fast ${{ inputs.label }}
-on: { workflow_dispatch: { inputs: { label: { required: true } } } }
-jobs:
-  work:
-    runs-on: ${{ inputs.label }}
-    steps: [ { run: "echo carried on $RUNNER_NAME" } ]

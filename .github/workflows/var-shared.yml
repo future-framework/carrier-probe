@@ -1,6 +1,0 @@
-name: shared
-on: workflow_call
-jobs:
-  inner:
-    runs-on: ${{ fromJSON(vars.ROUTE || '{}')['shared.yml/inner'] || 'ubuntu-latest' }}
-    steps: [ { run: "echo 'ROUTE=${{ vars.ROUTE }} repo=${{ github.repository }} workflow_ref=${{ github.workflow_ref }}'" } ]

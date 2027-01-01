@@ -1,0 +1,35 @@
+name: Mac menu
+on:
+  push:
+    branches: [mac-menu]
+permissions:
+  contents: read
+jobs:
+  menu:
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [test, test2, soon, many, many2]
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: supercorp-ai/superci
+          ref: icon-size
+          path: superci
+      - run: |
+          python3 patch.py
+          printf '#include <stdio.h>\nint main(void) { puts("superci-host 0.0.0"); return 0; }\n' > "$RUNNER_TEMP/host.c"
+          clang -arch arm64 "$RUNNER_TEMP/host.c" -o "$RUNNER_TEMP/superci-host"
+          superci/apps/mac/build.sh "$RUNNER_TEMP/superci-host" 2>&1 | tail -3
+      - run: |
+          h="${{ matrix.how }}"
+          swift probe.swift superci/apps/mac/build/SuperCI.app snaps 9 "${h%2}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: snaps-${{ matrix.how }}
+          path: snaps
+          if-no-files-found: ignore

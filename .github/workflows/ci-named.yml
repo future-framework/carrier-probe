@@ -1,8 +1,0 @@
-name: CI
-on:
-  workflow_dispatch:
-jobs:
-  test:
-    runs-on: carrier-probe
-    steps:
-      - run: echo "test ran on $RUNNER_NAME"; sleep 5
