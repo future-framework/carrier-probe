@@ -1,0 +1,38 @@
+name: Time limit
+on:
+  push:
+    branches: [time-limit]
+jobs:
+  limit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm]
+        line: [old, new]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - name: As a machine whose login service is not there yet
+        run: |
+          cat > limit.sh <<'SCRIPT'
+          #!/bin/bash
+          systemctl --version | head -1
+          systemctl mask --now systemd-logind.service
+          systemctl stop dbus.socket dbus.service
+          echo "dbus $(systemctl is-active dbus), logind $(systemctl is-active systemd-logind), up $(cut -d' ' -f1 /proc/uptime) s"
+          if [ "$1" = old ]; then
+            shutdown -P +71 || true
+            for i in 1 2 3 4 5 6; do echo "still here $i"; sleep 5; done
+            echo "the old line did not power it off"; exit 1
+          fi
+          [ ! -d /run/systemd/system ]||systemd-run -q --no-block --on-active=71m poweroff||:
+          systemctl list-timers --all --no-pager | grep -E "NEXT|run-"
+          # The same line with a minute, and a poweroff that only says so: it is run, at its time.
+          mkdir -p /tmp/stub; printf '#!/bin/bash\ndate +%%s > /tmp/stub/off\n' > /tmp/stub/poweroff; chmod 755 /tmp/stub/poweroff
+          t=$(date +%s)
+          PATH=/tmp/stub:$PATH bash -c '[ ! -d /run/systemd/system ]||systemd-run -q --no-block --on-active=1m poweroff||:'
+          for i in $(seq 1 30); do [ -e /tmp/stub/off ] && break; sleep 5; done
+          [ -e /tmp/stub/off ] || { echo "the limit never came"; exit 1; }
+          echo "its minute's limit came after $(( $(cat /tmp/stub/off) - t )) s; the machine is still here, up $(cut -d' ' -f1 /proc/uptime) s"
+          SCRIPT
+          sudo bash limit.sh ${{ matrix.line }}
