@@ -1,7 +1,7 @@
 name: Mac menu
 on:
   push:
-    branches: [mac-menu]
+    branches: [mac-menu-older]
 permissions:
   contents: read
 jobs:
@@ -9,8 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [window, windows, banner, load, update, smoke]
-    runs-on: xcode-27
+        how: [window, windows]
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
@@ -32,6 +33,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: snaps-${{ matrix.how }}
+          name: snaps-${{ matrix.how }}-${{ matrix.os }}
           path: snaps
           if-no-files-found: ignore
