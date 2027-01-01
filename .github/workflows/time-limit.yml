@@ -8,7 +8,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm]
-        line: [old, new]
+        line: [old]
+        without: [dbus, logind, both]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:
@@ -17,13 +18,14 @@ jobs:
           cat > limit.sh <<'SCRIPT'
           #!/bin/bash
           systemctl --version | head -1
-          systemctl mask --now systemd-logind.service
-          systemctl stop dbus.socket dbus.service
+          [ "$2" = dbus ] || systemctl mask --now systemd-logind.service
+          [ "$2" = logind ] || systemctl stop dbus.socket dbus.service
           echo "dbus $(systemctl is-active dbus), logind $(systemctl is-active systemd-logind), up $(cut -d' ' -f1 /proc/uptime) s"
           if [ "$1" = old ]; then
             shutdown -P +71 || true
-            for i in 1 2 3 4 5 6; do echo "still here $i"; sleep 5; done
-            echo "the old line did not power it off"; exit 1
+            echo "the old line: the system is $(systemctl is-system-running), its jobs:"; systemctl list-jobs --no-pager | grep -E "poweroff|shutdown|jobs listed|No jobs" | head -5
+            [ "$(systemctl is-system-running)" = stopping ] && { echo "IT IS POWERING OFF"; sleep 1; exit 0; }
+            sleep 2; echo "the old line did not power it off: $(systemctl is-system-running)"; exit 1
           fi
           [ ! -d /run/systemd/system ]||systemd-run -q --no-block --on-active=71m poweroff||:
           systemctl list-timers --all --no-pager | grep -E "NEXT|run-"
@@ -35,4 +37,4 @@ jobs:
           [ -e /tmp/stub/off ] || { echo "the limit never came"; exit 1; }
           echo "its minute's limit came after $(( $(cat /tmp/stub/off) - t )) s; the machine is still here, up $(cut -d' ' -f1 /proc/uptime) s"
           SCRIPT
-          sudo bash limit.sh ${{ matrix.line }}
+          sudo bash limit.sh ${{ matrix.line }} ${{ matrix.without }}
