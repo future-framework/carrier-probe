@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cpu: [2, 8]
+        cpu: [2, 4, 8]
     runs-on: myci/provider=gaara-sandboxes/cpu=${{ matrix.cpu }}
     timeout-minutes: 15
     steps:
