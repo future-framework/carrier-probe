@@ -28,19 +28,19 @@ func watch(_ s: Double) -> [(String, CGRect?)] {
     return seen
 }
 var presses = 0, off = 0, none = 0, starts = 0
-func pressed(_ what: String) {
+func pressed(_ what: String, byHand: Bool = false) {
     presses += 1
     if how == "banner" { sh("osascript -e 'display notification \"A job ended\" with title \"SuperCI test\"'", wait: false); rest(Double.random(in: 0.05...1.6)) }
     let i = icon(), at = Date()
-    guard press() else { log("\(what): not pressed"); return }
+    if byHand { guard let i else { log("\(what): no icon to click"); return }; click(CGPoint(x: i.midX, y: i.midY)) } else { guard press() else { log("\(what): not pressed"); return } }
     let w = watch(1.2)
     let m = menu()
     let good = m.map(whole) ?? false
     if m == nil { none += 1 } else if !good { off += 1 }
-    if !good || presses <= 3 {
+    if !good || presses <= 6 {
         log("\(good ? "ok " : "BAD") press \(presses) (\(what), start \(starts)) at \(stamp.string(from: at)); icon \(box(i)) now \(box(icon())); menu: \(w.map { "\($0.0) \(box($0.1))" }.joined(separator: " > "))\(afterClick ? "; others: " + others().map { "\($0.0) \(box($0.1))" }.joined(separator: ", ") : "")")
     }
-    if presses <= 4 { picture("press-\(presses)") }
+    if presses <= 6 { picture("press-\(presses)") }
     guard !good else { return }
     picture("bad-\(presses)")
     log("  its Settings (accessibility): \(box(find("Settings").flatMap(frame)))")
@@ -90,6 +90,7 @@ while Date() < end {
     elsewhere()
     rest(how == "soon" ? 0.3 : 2)
     pressed("after a click elsewhere")
+    if afterClick { elsewhere(); rest(2); pressed("clicked by hand after a click elsewhere", byHand: true) }
     if how == "many" { for _ in 0..<8 { elsewhere(); rest(Double.random(in: 0.1...1.5)); pressed("again") } }
     quit()
 }
