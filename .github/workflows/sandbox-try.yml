@@ -1,0 +1,36 @@
+name: Sandbox try
+on:
+  push:
+    branches: [sandbox-try]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [2, 4, 8]
+    runs-on: myci/provider=gaara-sandboxes/cpu=${{ matrix.cpu }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: The machine
+        run: |
+          nproc; free -g | head -2; df -h / | tail -1; ulimit -n; ulimit -Hn; umask; id; hostname; sudo -n true && echo sudo-ok
+          for t in git curl jq zip unzip tar zstd python3 node gcc make docker gh; do printf '%s: %s\n' "$t" "$(command -v $t || echo none)"; done
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - name: A project of some size
+        run: |
+          mkdir app && cd app && npm init -y >/dev/null && time npm install --no-audit --no-fund typescript vite react react-dom eslint >/dev/null
+          echo 'export const a: number = 1' > a.ts && npx tsc --noEmit a.ts && echo built
+      - name: C, with all CPUs
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential >/dev/null
+          time (for i in $(seq 1 32); do printf '#include <bits/stdc++.h>\nint f%s(){std::map<int,std::string> m;m[1]="a";return m.size();}\n' $i > f$i.cc; done; printf '%s\n' f*.cc | xargs -P "$(nproc)" -I{} g++ -O2 -c {})
+      - uses: actions/cache@v4
+        with: { path: app/node_modules, key: "sandbox-${{ github.run_id }}-${{ matrix.cpu }}" }
+      - uses: actions/upload-artifact@v7
+        with: { name: "objects-${{ matrix.cpu }}", path: "*.o", retention-days: 1 }
