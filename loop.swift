@@ -68,10 +68,25 @@ func desktop() -> CGPoint {
     for y in stride(from: s.maxY - 120, to: 60, by: -40) { for x in stride(from: CGFloat(30), to: s.maxX - 30, by: 40) { let p = CGPoint(x: x, y: y); if !w.contains(where: { $0.insetBy(dx: -8, dy: -8).contains(p) }) { return p } } }
     return CGPoint(x: s.midX, y: s.midY)
 }
-let afterClick = ["window", "windows"].contains(how)
+let afterClick = ["window", "windows", "stopped", "stoppedwindow"].contains(how)
+/// The desktop clicked while the menu is still there: the app is held for that moment, as a busy Mac holds it, so macOS
+/// shows the desktop (every window moved past the edges) with the menu among its windows; then the app goes on, and closes it.
+func shownWithTheMenu() {
+    guard let p = running() else { return }
+    let was = menu()?.frame
+    kill(p, SIGSTOP)
+    click(desktop())
+    var seen: [String] = [], last: CGRect? = .null
+    let end = Date().addingTimeInterval(1.2)
+    while Date() < end { let m = menu()?.frame; if m != last { seen.append("\(stamp.string(from: Date())) \(box(m))"); last = m }; RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+    if presses <= 6 { picture("shown-\(presses)") }
+    kill(p, SIGCONT)
+    let closed = wait(4) { menu() == nil }
+    log("    desktop clicked with the menu there, at \(box(was)): \(seen.joined(separator: " > ")); then \(closed ? "closed" : "NOT closed, at \(box(menu()?.frame))"); others: \(others().map { "\($0.0) \(box($0.1))" }.joined(separator: ", "))")
+}
 func elsewhere() { if let s = screens().first { click(afterClick ? desktop() : CGPoint(x: s.midX, y: s.midY)) }; if !wait(4, { menu() == nil }) { log("not closed by a click elsewhere: \(box(menu()?.frame))") } }
 switch how {
-case "window": sh("open \(NSHomeDirectory())"); rest(3)
+case "window", "stoppedwindow": sh("open \(NSHomeDirectory())"); rest(3)
 case "windows": sh("open \(NSHomeDirectory()); open -a TextEdit /etc/hosts; open -a Terminal"); rest(6)
 case "load": for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 3) { sh("while :; do :; done", wait: false) }
 case "update": sh("softwareupdate -l 2>&1 | tail -12"); rest(5)
@@ -87,6 +102,13 @@ while Date() < end {
     _ = wait { icon() != nil }
     rest(how == "soon" ? 0.1 : 1)
     pressed("first")
+    if how.hasPrefix("stopped") {
+        shownWithTheMenu(); rest(2); pressed("after the desktop was shown with the menu there")
+        elsewhere(); rest(2); pressed("after one more click elsewhere")
+        shownWithTheMenu(); rest(2); pressed("clicked by hand after the desktop was shown with the menu there", byHand: true)
+        quit()
+        continue
+    }
     elsewhere()
     rest(how == "soon" ? 0.3 : 2)
     pressed("after a click elsewhere")

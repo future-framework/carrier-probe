@@ -9,29 +9,60 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [window, windows, banner, load, update, smoke]
-    runs-on: xcode-27
-    timeout-minutes: 25
+        os: [xcode-27, macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
         with:
           repository: supercorp-ai/superci
-          ref: icon-size
+          ref: main
           path: superci
       - run: |
-          python3 patch.py
           printf '#include <stdio.h>\nint main(void) { puts("superci-host 0.0.0"); return 0; }\n' > "$RUNNER_TEMP/host.c"
           clang -arch arm64 "$RUNNER_TEMP/host.c" -o "$RUNNER_TEMP/superci-host"
+          python3 patch.py
           superci/apps/mac/build.sh "$RUNNER_TEMP/superci-host" 2>&1 | tail -3
-      - run: |
-          h="${{ matrix.how }}"
-          if [ "$h" = smoke ]; then
-            for i in 1 2 3 4; do swift superci/apps/mac/smoke.swift superci/apps/mac/build/SuperCI.app "snaps/$i" > smoke.log 2>&1; grep -a "NOT\|a window at\|opened every time\|not as it must" smoke.log || tail -3 smoke.log; done
-          else swift probe.swift superci/apps/mac/build/SuperCI.app snaps 5 "$h"; fi
+      - name: As it is
+        run: |
+          mkdir -p as-it-is
+          swift probe.swift superci/apps/mac/build/SuperCI.app as-it-is/alone 1 stopped 2>&1 | tee as-it-is/alone.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: snaps-${{ matrix.how }}
-          path: snaps
-          if-no-files-found: ignore
+          name: as-it-is-alone-${{ matrix.os }}
+          path: as-it-is
+      - run: swift probe.swift superci/apps/mac/build/SuperCI.app as-it-is/window 1 stoppedwindow 2>&1 | tee as-it-is/window.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: as-it-is-window-${{ matrix.os }}
+          path: as-it-is
+      - name: Its window stands still
+        run: |
+          git -C superci checkout -q -- apps/mac
+          FIX=1 python3 patch.py
+          superci/apps/mac/build.sh "$RUNNER_TEMP/superci-host" 2>&1 | tail -3
+          mkdir -p still
+          swift probe.swift superci/apps/mac/build/SuperCI.app still/alone 1 stopped 2>&1 | tee still/alone.txt
+          swift probe.swift superci/apps/mac/build/SuperCI.app still/window 1 stoppedwindow 2>&1 | tee still/window.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: still-${{ matrix.os }}
+          path: still
+      - name: Looked after
+        run: |
+          git -C superci checkout -q -- apps/mac
+          git -C superci apply ../guard.patch
+          python3 patch.py
+          superci/apps/mac/build.sh "$RUNNER_TEMP/superci-host" 2>&1 | tail -3
+          mkdir -p guard
+          swift probe.swift superci/apps/mac/build/SuperCI.app guard/alone 1 stopped 2>&1 | tee guard/alone.txt
+          swift probe.swift superci/apps/mac/build/SuperCI.app guard/window 1 stoppedwindow 2>&1 | tee guard/window.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-${{ matrix.os }}
+          path: guard

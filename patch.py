@@ -17,6 +17,15 @@ assert s.count(at) == 1
 s = s.replace(at, fn + at)
 open(p, "w").write(s)
 
+# The fix tried beside it (FIX=1): the menu's window stands still while macOS moves the others aside.
+import os
+if os.environ.get("FIX") == "1":
+    s = open(p).read()
+    old = "        popover.contentViewController?.view.window?.makeKey()\n"
+    assert s.count(old) == 1
+    s = s.replace(old, old + "        popover.contentViewController?.view.window?.collectionBehavior.insert(.stationary)\n")
+    open(p, "w").write(s)
+
 # The test's own helpers (all before its steps), then this loop.
 t = open("superci/apps/mac/smoke.swift").read()
 head = t.split("// MARK: Used")[0]

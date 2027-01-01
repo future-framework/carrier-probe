@@ -1,0 +1,136 @@
+diff --git a/apps/mac/Sources/SuperCI/App.swift b/apps/mac/Sources/SuperCI/App.swift
+index d7b707bc..86c11a05 100644
+--- a/apps/mac/Sources/SuperCI/App.swift
++++ b/apps/mac/Sources/SuperCI/App.swift
+@@ -135,13 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
+         if popover.isShown { popover.performClose(nil); return }
+         refresh()
+         let screens = MenuPlace.screens()
+-        if let button = item.button, MenuPlace.seen(button.window?.frame, screens) {
++        if let button = item.button, let icon = button.window?.frame, MenuPlace.seen(icon, screens) {
+             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+-        } else if let at = MenuPlace.peg(NSEvent.mouseLocation, screens), let from = peg.contentView {
+-            peg.setFrame(at, display: false)
+-            peg.orderFrontRegardless()
+-            popover.show(relativeTo: from.bounds, of: from, preferredEdge: .minY)
+-        } else { open(.thisMac); return }
++            shows += 1
++            look(NSPoint(x: icon.midX, y: icon.midY), shows, [0.1, 0.3, 0.8])
++        } else if !hang(NSEvent.mouseLocation) { open(.thisMac); return }
+         popover.contentViewController?.view.window?.makeKey()
+         let folder = hostFolder.appendingPathComponent("logs")
+         // Reading up to 20 VM logs must never delay opening it.
+@@ -150,7 +148,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
+         }
+     }
+ 
+-    func popoverDidClose(_ note: Notification) { if peg.isVisible { peg.orderOut(nil) } }
++    /// The menu, hung under the menu bar at a point of the app's own. False: there is no screen.
++    func hang(_ near: NSPoint) -> Bool {
++        guard let at = MenuPlace.peg(near, MenuPlace.screens()), let from = peg.contentView else { return false }
++        peg.setFrame(at, display: false)
++        peg.orderFrontRegardless()
++        popover.show(relativeTo: from.bounds, of: from, preferredEdge: .minY)
++        return true
++    }
++
++    /// Looks where macOS has the menu that hangs from the icon, a few times as it opens: past the edge of every screen
++    /// (see `MenuPlace`), it is hung under the icon from the app's own point instead, which macOS leaves where it is.
++    func look(_ icon: NSPoint, _ show: Int, _ after: [Double]) {
++        guard let wait = after.first else { return }
++        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
++            guard let self, self.popover.isShown, self.shows == show, let w = self.popover.contentViewController?.view.window else { return }
++            guard let at = MenuPlace.drawn(w), !MenuPlace.usable(at, MenuPlace.screens()) else { self.look(icon, show, Array(after.dropFirst())); return }
++            self.popover.animates = false
++            self.popover.close()
++            _ = self.hang(icon)
++            self.popover.animates = true
++            self.popover.contentViewController?.view.window?.makeKey()
++        }
++    }
++    /// How many times the menu was hung from its icon: a look is at the one it was asked for.
++    var shows = 0
++
++    // (Closed to be hung elsewhere, it is shown again by the time this is said.)
++    func popoverDidClose(_ note: Notification) { if peg.isVisible, !popover.isShown { peg.orderOut(nil) } }
+ 
+     func refresh() {
+         model.refresh()
+diff --git a/apps/mac/Sources/SuperCI/MenuPlace.swift b/apps/mac/Sources/SuperCI/MenuPlace.swift
+index 7865d8e0..7479eed0 100644
+--- a/apps/mac/Sources/SuperCI/MenuPlace.swift
++++ b/apps/mac/Sources/SuperCI/MenuPlace.swift
+@@ -2,6 +2,8 @@
+ // menu bar (macOS's own "Allow in the Menu Bar", and the menu bar managers that use it), pushed off by the others' (a full
+ // menu bar, a notch, a manager's wide item), or on a display that was taken away. Pressed all the same (by such a manager,
+ // or a screen reader), its menu opens under the menu bar of the screen the pointer is on, where whoever pressed it looks.
++// (macOS 26 and later draw the icons themselves, and place what hangs from one: it has put the menu past the edge of the
++// screen while the app was told that it hung from its icon. So where it is, is asked once it shows.)
+ import AppKit
+ 
+ enum MenuPlace {
+@@ -31,6 +33,26 @@ enum MenuPlace {
+         return NSRect(x: x.rounded(), y: s.frame.maxY - menuBar(s), width: 1, height: 1)
+     }
+ 
++    /// What of a menu's window is only room round it for its shadow.
++    static let margin: CGFloat = 13
++
++    /// Whether a menu there can be used: what shows of it wholly on one screen.
++    static func usable(_ menu: NSRect, _ screens: [Screen]) -> Bool { screens.contains { $0.frame.contains(menu.insetBy(dx: margin, dy: margin)) } }
++
++    /// Where macOS has a window of the app's, as it tells every program (none: not on the screen). The window's own frame is
++    /// only where the app put it.
++    static func drawn(_ window: NSWindow) -> NSRect? {
++        guard window.windowNumber > 0, let top = NSScreen.screens.first?.frame.maxY,
++              let said = (CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber)) as? [[String: Any]])?.first else { return nil }
++        return drawn(said, top)
++    }
++
++    /// The same of what macOS says of a window: from the top of the first screen, as it counts.
++    static func drawn(_ said: [String: Any], _ top: CGFloat) -> NSRect? {
++        guard said[kCGWindowIsOnscreen as String] as? Bool == true, let b = said[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
++        return NSRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height)
++    }
++
+     static func screens() -> [Screen] { NSScreen.screens.map { Screen(frame: $0.frame, visible: $0.visibleFrame, notch: $0.safeAreaInsets.top) } }
+ 
+     /// The point itself: a window nobody sees, on every desktop and over an app that has the whole screen.
+diff --git a/apps/mac/Tests/SuperCITests/MenuPlaceTests.swift b/apps/mac/Tests/SuperCITests/MenuPlaceTests.swift
+index ca971d17..03d66771 100644
+--- a/apps/mac/Tests/SuperCITests/MenuPlaceTests.swift
++++ b/apps/mac/Tests/SuperCITests/MenuPlaceTests.swift
+@@ -42,6 +42,33 @@ final class MenuPlaceTests: XCTestCase {
+         XCTAssertNil(MenuPlace.peg(NSPoint(x: 0, y: 0), []))
+     }
+ 
++    func testAMenuMacOSPutPastTheEdgeOfTheScreenIsKnownByWhatItSaysOfTheWindow() {
++        let small = MenuPlace.Screen(frame: NSRect(x: 0, y: 0, width: 1024, height: 768), visible: NSRect(x: 0, y: 90, width: 1024, height: 648), notch: 0)
++        func said(_ x: CGFloat, _ y: CGFloat, on: Bool? = true) -> [String: Any] {
++            var w: [String: Any] = [kCGWindowBounds as String: ["X": x, "Y": y, "Width": 360, "Height": 191] as NSDictionary]
++            if let on { w[kCGWindowIsOnscreen as String] = on }
++            return w
++        }
++        // (Counted from the top, as macOS says it, and from the bottom, as the app's own windows are.)
++        let right = MenuPlace.drawn(said(624, 26), 768)
++        XCTAssertEqual(right, NSRect(x: 624, y: 551, width: 360, height: 191))
++        XCTAssertTrue(MenuPlace.usable(right!, [small]))
++        // (As it was on GitHub's Mac of 1 January 2027: twelve points of its margin left on the screen.)
++        let aside = MenuPlace.drawn(said(1012, 42), 768)
++        XCTAssertEqual(aside, NSRect(x: 1012, y: 535, width: 360, height: 191))
++        XCTAssertFalse(MenuPlace.usable(aside!, [small]))
++        // (Its margin alone may be past an edge; what shows of it may not, nor be half on another screen; and with no screen.)
++        XCTAssertTrue(MenuPlace.usable(NSRect(x: 677, y: 551, width: 360, height: 191), [small]))
++        XCTAssertFalse(MenuPlace.usable(NSRect(x: 678, y: 551, width: 360, height: 191), [small]))
++        XCTAssertFalse(MenuPlace.usable(NSRect(x: 1400, y: 700, width: 360, height: 191), [notebook, display]))
++        XCTAssertTrue(MenuPlace.usable(NSRect(x: 3000, y: 1078, width: 360, height: 191), [notebook, display]))
++        XCTAssertFalse(MenuPlace.usable(right!, []))
++        // (Not on the screen yet, or nothing said of where it is.)
++        XCTAssertNil(MenuPlace.drawn(said(624, 26, on: nil), 768))
++        XCTAssertNil(MenuPlace.drawn(said(624, 26, on: false), 768))
++        XCTAssertNil(MenuPlace.drawn([kCGWindowIsOnscreen as String: true], 768))
++    }
++
+     func testOpenedByAPersonItShowsItsWindowAndAtSignInOnlyItsIcon() {
+         XCTAssertTrue(Lifecycle.opensWindow(signIn: false, atLogin: false, session: 5))
+         XCTAssertTrue(Lifecycle.opensWindow(signIn: false, atLogin: true, session: 3600))
