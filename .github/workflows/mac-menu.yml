@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [test, test2, soon, many, many2]
+        how: [window, windows, banner, load, update, smoke]
     runs-on: xcode-27
     timeout-minutes: 25
     steps:
@@ -26,7 +26,9 @@ jobs:
           superci/apps/mac/build.sh "$RUNNER_TEMP/superci-host" 2>&1 | tail -3
       - run: |
           h="${{ matrix.how }}"
-          swift probe.swift superci/apps/mac/build/SuperCI.app snaps 9 "${h%2}"
+          if [ "$h" = smoke ]; then
+            for i in 1 2 3 4; do swift superci/apps/mac/smoke.swift superci/apps/mac/build/SuperCI.app "snaps/$i" > smoke.log 2>&1; grep -a "NOT\|a window at\|opened every time\|not as it must" smoke.log || tail -3 smoke.log; done
+          else swift probe.swift superci/apps/mac/build/SuperCI.app snaps 5 "$h"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

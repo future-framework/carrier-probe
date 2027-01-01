@@ -30,6 +30,7 @@ func watch(_ s: Double) -> [(String, CGRect?)] {
 var presses = 0, off = 0, none = 0, starts = 0
 func pressed(_ what: String) {
     presses += 1
+    if how == "banner" { sh("osascript -e 'display notification \"A job ended\" with title \"SuperCI test\"'", wait: false); rest(Double.random(in: 0.05...1.6)) }
     let i = icon(), at = Date()
     guard press() else { log("\(what): not pressed"); return }
     let w = watch(1.2)
@@ -37,8 +38,9 @@ func pressed(_ what: String) {
     let good = m.map(whole) ?? false
     if m == nil { none += 1 } else if !good { off += 1 }
     if !good || presses <= 3 {
-        log("\(good ? "ok " : "BAD") press \(presses) (\(what), start \(starts)) at \(stamp.string(from: at)); icon \(box(i)) now \(box(icon())); menu: \(w.map { "\($0.0) \(box($0.1))" }.joined(separator: " > "))")
+        log("\(good ? "ok " : "BAD") press \(presses) (\(what), start \(starts)) at \(stamp.string(from: at)); icon \(box(i)) now \(box(icon())); menu: \(w.map { "\($0.0) \(box($0.1))" }.joined(separator: " > "))\(afterClick ? "; others: " + others().map { "\($0.0) \(box($0.1))" }.joined(separator: ", ") : "")")
     }
+    if presses <= 4 { picture("press-\(presses)") }
     guard !good else { return }
     picture("bad-\(presses)")
     log("  its Settings (accessibility): \(box(find("Settings").flatMap(frame)))")
@@ -51,7 +53,32 @@ func pressed(_ what: String) {
     let more = watch(4)
     log("  four seconds more: \(more.map { "\($0.0) \(box($0.1))" }.joined(separator: " > "))")
 }
-func elsewhere() { if let s = screens().first { click(CGPoint(x: s.midX, y: s.midY)) }; if !wait(4, { menu() == nil }) { log("not closed by a click elsewhere: \(box(menu()?.frame))") } }
+/// Another program's ordinary windows on the screen.
+func others() -> [(String, CGRect)] {
+    guard let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    return all.compactMap { w in
+        guard w[kCGWindowLayer as String] as? Int == 0, let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.width > 40 else { return nil }
+        return ("\(w[kCGWindowOwnerName as String] ?? "?")", r)
+    }
+}
+func sh(_ line: String, wait: Bool = true) { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", line]; try? p.run(); if wait { p.waitUntilExit() } }
+/// A point of the desktop itself: in no window, not under the menu, the Dock or the menu bar.
+func desktop() -> CGPoint {
+    let s = screens()[0], w = others().map(\.1) + (menu().map { [$0.frame] } ?? [])
+    for y in stride(from: s.maxY - 120, to: 60, by: -40) { for x in stride(from: CGFloat(30), to: s.maxX - 30, by: 40) { let p = CGPoint(x: x, y: y); if !w.contains(where: { $0.insetBy(dx: -8, dy: -8).contains(p) }) { return p } } }
+    return CGPoint(x: s.midX, y: s.midY)
+}
+let afterClick = ["window", "windows"].contains(how)
+func elsewhere() { if let s = screens().first { click(afterClick ? desktop() : CGPoint(x: s.midX, y: s.midY)) }; if !wait(4, { menu() == nil }) { log("not closed by a click elsewhere: \(box(menu()?.frame))") } }
+switch how {
+case "window": sh("open \(NSHomeDirectory())"); rest(3)
+case "windows": sh("open \(NSHomeDirectory()); open -a TextEdit /etc/hosts; open -a Terminal"); rest(6)
+case "load": for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 3) { sh("while :; do :; done", wait: false) }
+case "update": sh("softwareupdate -l 2>&1 | tail -12"); rest(5)
+default: break
+}
+picture("before")
+log("others: \(others().map { "\($0.0) \(box($0.1))" }.joined(separator: ", "))")
 let end = Date().addingTimeInterval(minutes * 60)
 while Date() < end {
     starts += 1
@@ -66,4 +93,5 @@ while Date() < end {
     if how == "many" { for _ in 0..<8 { elsewhere(); rest(Double.random(in: 0.1...1.5)); pressed("again") } }
     quit()
 }
+if how == "load" { sh("pkill -f 'while :; do :; done'") }
 print("\n\(how): \(starts) starts, \(presses) presses, \(off) menus off the screen, \(none) with none")
