@@ -1,12 +1,12 @@
 # What a real GitLab says while people sign in with it: everybody in it is made up here.
-import base64, hashlib, html, http.cookiejar, json, re, secrets, subprocess, time, urllib.error, urllib.parse, urllib.request
+import os, base64, hashlib, html, http.cookiejar, json, re, secrets, subprocess, time, urllib.error, urllib.parse, urllib.request
 AT = "http://127.0.0.1:8929"; PW = "Kx9-wander-plume-204"; TOKEN = "glpat-made-up-for-this-look"
 def sh(*a): 
     o = subprocess.run(a, capture_output=True, text=True); print("$", " ".join(a)[:160], "->", o.returncode, (o.stdout + o.stderr)[-900:].strip()); return o
 t0 = time.time()
 sh("docker", "run", "-d", "--name", "gl", "-p", "127.0.0.1:8929:8929", "--shm-size", "256m", "-e",
    "GITLAB_OMNIBUS_CONFIG=external_url '" + AT + "'; gitlab_rails['initial_root_password'] = '" + PW + "'; prometheus_monitoring['enable'] = false; puma['worker_processes'] = 2; sidekiq['concurrency'] = 5; gitlab_kas['enable'] = false; registry['enable'] = false;",
-   "gitlab/gitlab-ce:19.7.0-ce.0")
+   "gitlab/gitlab-ce:" + os.environ["VERSION"] + "-ce.0")
 class No(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a): return None
 def ask(method, path, body=None, head=None, op=None, form=None):
@@ -26,13 +26,14 @@ while True:
 print("up after", round(time.time() - t0), "s")
 sh("docker", "exec", "gl", "gitlab-rails", "runner", "t = User.find_by_username('root').personal_access_tokens.create!(scopes: ['api', 'sudo'], name: 'look', expires_at: 5.days.from_now, token: nil) rescue nil; t = User.find_by_username('root').personal_access_tokens.build(scopes: ['api'], name: 'look2', expires_at: 5.days.from_now); t.set_token('" + TOKEN + "'); t.save!; puts t.id")
 print("token after", round(time.time() - t0), "s")
+NAMES = ("ann", "ben", "cyd", "dan", "eve", "fay", "gil", "hal", "ivy")
 def api(method, path, body=None):
-    s, h, b = ask(method, "/api/v4" + path, body, {"private-token": TOKEN}); print(method, path, s, b[:260]); return json.loads(b) if b.strip()[:1] in "[{" and b.strip() else {}
+    s, h, b = ask(method, "/api/v4" + path, body, {"private-token": TOKEN}); print(method, path, s, b[:90].replace("\n", " ")); return json.loads(b) if b.strip()[:1] in "[{" and b.strip() else {}
 ver = api("GET", "/version")
-users = {n: api("POST", "/users", {"username": n, "name": n.title() + " Vale", "email": n + "@acme.test", "password": PW, "skip_confirmation": True}) for n in ("ann", "ben", "cyd")}
+users = {n: api("POST", "/users", {"username": n, "name": n.title() + " Vale", "email": n + "@acme.test", "password": PW, "skip_confirmation": True}) for n in NAMES}
 g = api("POST", "/groups", {"name": "Acme", "path": "acme", "visibility": "private"})
 sub = api("POST", "/groups", {"name": "Platform", "path": "platform", "visibility": "private", "parent_id": g.get("id")})
-for n, lvl in (("ann", 50), ("ben", 30)): api("POST", f"/groups/{g['id']}/members", {"user_id": users[n]["id"], "access_level": lvl})
+for n, lvl in [("ann", 50)] + [(n, 30) for n in NAMES[1:]]: api("POST", f"/groups/{g['id']}/members", {"user_id": users[n]["id"], "access_level": lvl})
 BACK = "http://127.0.0.1:4567/signin/done"
 app = api("POST", "/applications", {"name": "SuperCI", "redirect_uri": BACK, "scopes": "openid profile", "confidential": True})
 ID, SECRET = app["application_id"], app["secret"]
@@ -54,32 +55,51 @@ def signs_in(n, op):
     v = secrets.token_urlsafe(40); ch = base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode(); st = secrets.token_urlsafe(12)
     q = {"client_id": ID, "redirect_uri": BACK, "response_type": "code", "scope": "openid profile", "state": st, "code_challenge": ch, "code_challenge_method": "S256"}
     s, h, page = ask("GET", "/oauth/authorize?" + urllib.parse.urlencode(q), op=op)
-    print("AUTHORIZE", n, s, h.get("Location"), len(page))
-    to = h.get("Location")
-    if not to:
-        forms = re.findall(r"(?s)<form.*?</form>", page)
-        print("CONSENT FORMS", len(forms), [f[:1500] for f in forms][:3])
-        print("CONSENT WORDS", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style).*?</\1>", " ", page)))[:900])
-        s, h, b = ask("POST", "/oauth/authorize", op=op, form={"authenticity_token": meta(page), **q})
-        to = h.get("Location"); print("AGREED", s, to, b[:300])
+    to = h.get("Location"); how = "sent on"
+    if not to and "Redirecting" in page:
+        how = "a page that goes on"; m = re.search(r'href="(http[^"]+code=[^"]+)"', page); to = html.unescape(m[1]) if m else None
+        if n == "ann": print("THE PAGE THAT GOES ON", re.sub(r"\s+", " ", page)[:1300])
+    elif not to:
+        how = "asked"; s, h, page = ask("POST", "/oauth/authorize", op=op, form={"authenticity_token": meta(page), **q}); to = h.get("Location")
     code = urllib.parse.parse_qs(urllib.parse.urlparse(to or "").query).get("code", [""])[0]
-    bad = token({"client_id": ID, "client_secret": SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": BACK, "code_verifier": "x" * 50})
-    print("TOKEN with another verifier", bad[0], bad[2][:300])
+    if not code: print("SIGNS IN", n, how, s, to, re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))[:200]); return {}
     s, h, b = token({"client_id": ID, "client_secret": SECRET, "grant_type": "authorization_code", "code": code, "redirect_uri": BACK, "code_verifier": v})
-    print("TOKEN", n, s, re.sub(r'"(access_token|refresh_token|id_token)":"[^"]{6}[^"]*"', r'"\1":"…"', b)[:500])
+    print("SIGNS IN", n, how, s, "expires_in", json.loads(b).get("expires_in") if s == 200 else b[:200])
     return json.loads(b) if s == 200 else {}
-def whose(n, t):
-    s, h, b = ask("GET", "/oauth/userinfo", head={"authorization": "Bearer " + t.get("access_token", "")}); print("USERINFO", n, s, b[:900]); return b
-def renews(n, t):
+def short(s, h, b): return s, (h.get("WWW-Authenticate") or "")[:120], re.sub(r"\s+", " ", re.sub(r'"(access_token|refresh_token|id_token)":"[^"]*"', r'"\1":"…"', b))[:170]
+def whose(t): return short(*ask("GET", "/oauth/userinfo", head={"authorization": "Bearer " + t.get("access_token", "")}))
+def renews(t):
     s, h, b = token({"client_id": ID, "client_secret": SECRET, "grant_type": "refresh_token", "refresh_token": t.get("refresh_token", ""), "redirect_uri": BACK})
-    print("RENEWS", n, s, re.sub(r'"(access_token|refresh_token|id_token)":"[^"]{6}[^"]*"', r'"\1":"…"', b)[:400]); return json.loads(b) if s == 200 else {}
+    return short(s, h, b), (json.loads(b) if s == 200 else {})
+def looks(n, what, t):
+    print(f"=== {n}: {what}"); print("  whose, old token:", whose(t)); r, new = renews(t); print("  renews:", r)
+    if new: print("  whose, new token:", whose(new))
+    else: print("  renews again:", renews(t)[0])
+    print("  a code nobody was given:", short(*token({"client_id": ID, "client_secret": SECRET, "grant_type": "authorization_code", "code": "0" * 64, "redirect_uri": BACK, "code_verifier": "0" * 64}))[:3])
+    return new
+
 have = {}
-for n in ("ann", "ben", "cyd"):
-    op = browser(n); have[n] = (op, signs_in(n, op)); whose(n, have[n][1])
-op, t = have["ann"]; print("again, asked nothing:"); t2 = signs_in("ann", op); whose("ann", t2)
-t3 = renews("ann", t2); whose("ann", t3); print("the same renewal twice:"); renews("ann", t2)
-api("DELETE", f"/groups/{g['id']}/members/{users['ben']['id']}"); b2 = renews("ben", have["ben"][1]); whose("ben", b2)
-api("POST", f"/users/{users['cyd']['id']}/block"); c2 = renews("cyd", have["cyd"][1]); whose("cyd", c2 or have["cyd"][1]); print("cyd signs in again:"); signs_in("cyd", browser("cyd"))
-api("PUT", f"/groups/{g['id']}", {"path": "acme-two", "name": "Acme Two"}); a4 = renews("ann", t3); whose("ann", a4)
-api("DELETE", f"/users/{users['ben']['id']}?hard_delete=true"); time.sleep(8); b3 = renews("ben", b2); whose("ben", b3 or b2)
+for n in NAMES: op = browser(n); have[n] = (op, signs_in(n, op))
+ids = {n: users[n]["id"] for n in NAMES}
+have["ann"] = (have["ann"][0], looks("ann", "nothing changed", have["ann"][1]))
+t = signs_in("ann", have["ann"][0]); have["ann"] = (have["ann"][0], t or have["ann"][1])
+api("POST", f"/users/{ids['ben']}/block"); looks("ben", "blocked", have["ben"][1])
+api("POST", f"/users/{ids['cyd']}/ban"); looks("cyd", "banned", have["cyd"][1])
+sh("docker", "exec", "gl", "gitlab-rails", "runner", "u = User.find_by_username('dan'); u.update_columns(last_activity_on: 200.days.ago, current_sign_in_at: 200.days.ago, created_at: 300.days.ago)")
+api("POST", f"/users/{ids['dan']}/deactivate"); looks("dan", "deactivated", have["dan"][1])
+api("DELETE", f"/users/{ids['eve']}"); time.sleep(20); looks("eve", "deleted, what they made kept", have["eve"][1])
+api("DELETE", f"/users/{ids['fay']}?hard_delete=true"); time.sleep(20); looks("fay", "deleted with everything", have["fay"][1])
+api("DELETE", f"/groups/{g['id']}/members/{ids['gil']}"); looks("gil", "out of the group", have["gil"][1])
+sh("docker", "exec", "gl", "gitlab-rails", "runner", "u = User.find_by_username('hal'); Authn::OauthApplication.revoke_tokens_and_grants_for(" + str(app["id"]) + ", u) rescue Doorkeeper::Application.revoke_tokens_and_grants_for(" + str(app["id"]) + ", u)"); looks("hal", "took the application's access away", have["hal"][1])
+api("PUT", f"/users/{ids['ivy']}", {"password": PW + "-x", "email": "ivy@acme.test"}); have["ivy"] = (have["ivy"][0], looks("ivy", "given another password", have["ivy"][1]) or have["ivy"][1])
+api("PUT", f"/groups/{g['id']}", {"require_two_factor_authentication": True, "two_factor_grace_period": 0}); time.sleep(3)
+have["ann"] = (have["ann"][0], looks("ann", "the group asks for a second factor", have["ann"][1]) or have["ann"][1])
+api("PUT", f"/groups/{g['id']}", {"require_two_factor_authentication": False}); time.sleep(3)
+api("PUT", "/application/settings", {"enforce_terms": True, "terms": "Made-up terms"}); time.sleep(3)
+have["ann"] = (have["ann"][0], looks("ann", "terms to accept", have["ann"][1]) or have["ann"][1])
+api("PUT", "/application/settings", {"enforce_terms": False}); time.sleep(3)
+api("PUT", f"/groups/{g['id']}", {"path": "acme-two", "name": "Acme Two"}); have["ann"] = (have["ann"][0], looks("ann", "the group renamed", have["ann"][1]) or have["ann"][1])
+new = api("POST", f"/applications/{app['id']}/renew-secret"); looks("ann", "the application's secret renewed there", have["ann"][1])
+SECRET = new.get("secret", SECRET); t = looks("ann", "with the new secret", have["ann"][1]) or have["ann"][1]
+api("DELETE", f"/applications/{app['id']}"); looks("ann", "the application deleted", t)
 print("done after", round(time.time() - t0), "s")
