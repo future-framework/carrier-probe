@@ -1,0 +1,12 @@
+name: GitLab look
+on: push
+permissions: {}
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -u look.py
+      - if: failure()
+        run: docker logs --tail 60 gl
